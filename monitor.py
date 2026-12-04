@@ -494,7 +494,7 @@ def parse_senate_html(html: str) -> list[Tx]:
         ticker = get(c_tick).replace("--", "").strip().upper()
         atype = get(c_atype).lower()
         ttype = get(c_type).lower()
-        if not ticker:
+        if not ticker or re.search(r"\bETF\b", get(c_name), re.I):
             continue
         if "option" in atype:
             asset = "Option"
@@ -575,7 +575,27 @@ def is_relevant(p: Person | None, last: str) -> bool:
     return (p is not None and p.is_key) or norm_last(last) in EXTRA_WATCH
 
 
+def merge_txs(txs: list[Tx]) -> list[Tx]:
+    """Mehrere Trades gleicher Aktie/Richtung in einer Meldung zusammenfassen."""
+    groups: dict[tuple, list[Tx]] = {}
+    for t in txs:
+        groups.setdefault((t.ticker, t.kind, t.asset), []).append(t)
+    out = []
+    for g in groups.values():
+        if len(g) == 1:
+            out.append(g[0])
+            continue
+        dates = sorted({x.trade_date for x in g}, key=lambda d: to_date(d) or TODAY)
+        amts = [x.min_amount for x in g if x.min_amount is not None]
+        out.append(Tx(ticker=g[0].ticker, asset=g[0].asset, kind=g[0].kind,
+                      trade_date=dates[0] if len(dates) == 1 else f"{fmt_date(dates[0])}–{fmt_date(dates[-1])}",
+                      min_amount=sum(amts) if amts else None,
+                      name=f"{g[0].name} ({len(g)} Trades)".strip()))
+    return out
+
+
 def build_pushes(f: Filing, p: Person | None, txs: list[Tx], sec: SecLookup) -> list[dict]:
+    txs = merge_txs(txs)
     label = p.label if p else f"{f.first} {f.last}".strip() + (f" ({f.state})" if f.state else "")
     extra = norm_last(f.last) in EXTRA_WATCH
     roles = p.roles_text() if p else ""
