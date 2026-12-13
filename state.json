@@ -1,5 +1,7 @@
 {
- "errors": {},
+ "errors": {
+  "Senat": 1
+ },
  "init": {
   "house": "2026-12-04",
   "senate": "2026-12-04"
